@@ -24,8 +24,8 @@ app.add_middleware(
 
 # Load trained model and scaler
 print("Loading model...")
-model = joblib.load('erm_model.pkl')
-scaler = joblib.load('scaler.pkl')
+model = joblib.load('ERM/erm_model.pkl')
+scaler = joblib.load('ERM/scaler.pkl')
 
 # Load metadata
 with open('model_metadata.json', 'r') as f:
