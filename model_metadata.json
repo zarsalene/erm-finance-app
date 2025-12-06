@@ -1,0 +1,63 @@
+{
+  "feature_columns": [
+    "Daily_Return",
+    "Volatility_7d",
+    "Volatility_14d",
+    "Volatility_30d",
+    "Momentum_7d",
+    "Momentum_14d",
+    "Drawdown",
+    "RSI",
+    "ATR",
+    "Consecutive_Losses"
+  ],
+  "risk_labels": {
+    "0": "Low Risk",
+    "1": "Medium Risk",
+    "2": "High Risk"
+  },
+  "train_accuracy": 1.0,
+  "test_accuracy": 0.9719626168224299,
+  "feature_importance": [
+    {
+      "feature": "Drawdown",
+      "importance": 0.34853361626164336
+    },
+    {
+      "feature": "Volatility_7d",
+      "importance": 0.3375691726654498
+    },
+    {
+      "feature": "RSI",
+      "importance": 0.0931769905453813
+    },
+    {
+      "feature": "Volatility_14d",
+      "importance": 0.08247294397029103
+    },
+    {
+      "feature": "ATR",
+      "importance": 0.04159218798388721
+    },
+    {
+      "feature": "Momentum_14d",
+      "importance": 0.040396261100297974
+    },
+    {
+      "feature": "Volatility_30d",
+      "importance": 0.02505880280471126
+    },
+    {
+      "feature": "Daily_Return",
+      "importance": 0.017565666260292694
+    },
+    {
+      "feature": "Momentum_7d",
+      "importance": 0.010128452206181731
+    },
+    {
+      "feature": "Consecutive_Losses",
+      "importance": 0.0035059062018636504
+    }
+  ]
+}

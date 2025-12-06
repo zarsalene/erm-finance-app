@@ -1,0 +1,229 @@
+"""
+ERM Model Training Script
+Empirical Risk Minimization for Financial Risk Prediction
+"""
+
+import pandas as pd
+import numpy as np
+from sklearn.model_selection import train_test_split
+from sklearn.ensemble import RandomForestClassifier
+from sklearn.preprocessing import StandardScaler
+from sklearn.metrics import accuracy_score, classification_report
+import joblib
+import json
+
+print("🔄 Starting ERM Model Training...")
+print("=" * 60)
+
+# STEP 1: Load Historical Data
+print("\n📂 Loading historical data...")
+df = pd.read_csv('portfolio_historical.csv')
+df['Date'] = pd.to_datetime(df['Date'])
+print(f"   ✅ Loaded {len(df)} days of data")
+
+# STEP 2: Feature Engineering
+print("\n🔧 Engineering features...")
+
+# Calculate technical indicators
+df['Volatility_7d'] = df['Daily_Return'].rolling(window=7).std() * np.sqrt(252) * 100
+df['Volatility_14d'] = df['Daily_Return'].rolling(window=14).std() * np.sqrt(252) * 100
+df['Volatility_30d'] = df['Daily_Return'].rolling(window=30).std() * np.sqrt(252) * 100
+
+# Moving averages
+df['MA_7'] = df['Portfolio_Value'].rolling(window=7).mean()
+df['MA_14'] = df['Portfolio_Value'].rolling(window=14).mean()
+df['MA_30'] = df['Portfolio_Value'].rolling(window=30).mean()
+
+# Price momentum
+df['Momentum_7d'] = df['Portfolio_Value'].pct_change(7) * 100
+df['Momentum_14d'] = df['Portfolio_Value'].pct_change(14) * 100
+
+# Drawdown
+df['Peak'] = df['Portfolio_Value'].cummax()
+df['Drawdown'] = ((df['Portfolio_Value'] - df['Peak']) / df['Peak']) * 100
+
+# RSI (Relative Strength Index)
+def calculate_rsi(data, window=14):
+    delta = data.diff()
+    gain = (delta.where(delta > 0, 0)).rolling(window=window).mean()
+    loss = (-delta.where(delta < 0, 0)).rolling(window=window).mean()
+    rs = gain / loss
+    rsi = 100 - (100 / (1 + rs))
+    return rsi
+
+df['RSI'] = calculate_rsi(df['Portfolio_Value'])
+
+# Average True Range (volatility measure)
+df['Daily_Change'] = df['Portfolio_Value'].diff().abs()
+df['ATR'] = df['Daily_Change'].rolling(window=14).mean()
+
+# Consecutive negative days
+df['Negative_Day'] = (df['Daily_Return'] < 0).astype(int)
+df['Consecutive_Losses'] = df['Negative_Day'].groupby((df['Negative_Day'] != df['Negative_Day'].shift()).cumsum()).cumsum()
+
+print(f"   ✅ Created {15} features")
+
+# STEP 3: Create Target Variable (Risk Labels)
+print("\n🎯 Creating risk labels...")
+
+# Define risk based on next day's return
+df['Next_Day_Return'] = df['Daily_Return'].shift(-1)
+
+def assign_risk_label(row):
+    """Assign risk level based on multiple factors"""
+    next_return = row['Next_Day_Return']
+    volatility = row['Volatility_7d']
+    drawdown = row['Drawdown']
+    
+    # Calculate risk score
+    risk_score = 0
+    
+    # Factor 1: Next day return
+    if next_return < -1.5:
+        risk_score += 3
+    elif next_return < -0.5:
+        risk_score += 2
+    elif next_return > 1.5:
+        risk_score -= 2
+    elif next_return > 0.5:
+        risk_score -= 1
+    
+    # Factor 2: Volatility
+    if volatility > 20:
+        risk_score += 2
+    elif volatility > 15:
+        risk_score += 1
+    elif volatility < 8:
+        risk_score -= 1
+    
+    # Factor 3: Drawdown
+    if drawdown < -10:
+        risk_score += 2
+    elif drawdown < -5:
+        risk_score += 1
+    elif drawdown > -2:
+        risk_score -= 1
+    
+    # Assign label based on score
+    if risk_score >= 3:
+        return 2  # High Risk
+    elif risk_score <= -2:
+        return 0  # Low Risk
+    else:
+        return 1  # Medium Risk
+
+df['Risk_Label'] = df.apply(assign_risk_label, axis=1)
+
+# Count distribution
+risk_counts = df['Risk_Label'].value_counts().sort_index()
+print(f"   Low Risk (0): {risk_counts.get(0, 0)} days")
+print(f"   Medium Risk (1): {risk_counts.get(1, 0)} days")
+print(f"   High Risk (2): {risk_counts.get(2, 0)} days")
+
+# STEP 4: Prepare Training Data
+print("\n📊 Preparing training data...")
+
+# Select features for model
+feature_columns = [
+    'Daily_Return', 'Volatility_7d', 'Volatility_14d', 'Volatility_30d',
+    'Momentum_7d', 'Momentum_14d', 'Drawdown', 'RSI', 'ATR',
+    'Consecutive_Losses'
+]
+
+# Remove rows with NaN values
+df_clean = df.dropna(subset=feature_columns + ['Risk_Label'])
+print(f"   ✅ Clean dataset: {len(df_clean)} samples")
+
+# Split features and target
+X = df_clean[feature_columns]
+y = df_clean['Risk_Label']
+
+# STEP 5: Train-Test Split
+print("\n✂️ Splitting data (80% train, 20% test)...")
+X_train, X_test, y_train, y_test = train_test_split(
+    X, y, test_size=0.2, random_state=42, stratify=y
+)
+
+print(f"   Training samples: {len(X_train)}")
+print(f"   Testing samples: {len(X_test)}")
+
+# STEP 6: Feature Scaling
+print("\n📏 Scaling features...")
+scaler = StandardScaler()
+X_train_scaled = scaler.fit_transform(X_train)
+X_test_scaled = scaler.transform(X_test)
+
+# STEP 7: Train ERM Model
+print("\n🤖 Training ERM Model (Random Forest)...")
+print("   Minimizing empirical risk...")
+
+model = RandomForestClassifier(
+    n_estimators=100,
+    max_depth=10,
+    min_samples_split=5,
+    min_samples_leaf=2,
+    random_state=42,
+    class_weight='balanced'  # Handle imbalanced classes
+)
+
+model.fit(X_train_scaled, y_train)
+print("   ✅ Model trained successfully")
+
+# STEP 8: Evaluate Model
+print("\n📈 Evaluating model performance...")
+
+# Training accuracy
+train_pred = model.predict(X_train_scaled)
+train_accuracy = accuracy_score(y_train, train_pred)
+
+# Testing accuracy
+test_pred = model.predict(X_test_scaled)
+test_accuracy = accuracy_score(y_test, test_pred)
+
+print(f"   Training Accuracy: {train_accuracy*100:.2f}%")
+print(f"   Testing Accuracy: {test_accuracy*100:.2f}%")
+
+# Detailed classification report
+print("\n📊 Classification Report:")
+unique_labels = sorted(y_test.unique())
+label_names = {0: 'Low Risk', 1: 'Medium Risk', 2: 'High Risk'}
+target_names = [label_names[i] for i in unique_labels]
+print(classification_report(y_test, test_pred, labels=unique_labels, target_names=target_names))
+
+# Feature importance
+feature_importance = pd.DataFrame({
+    'feature': feature_columns,
+    'importance': model.feature_importances_
+}).sort_values('importance', ascending=False)
+
+print("\n🔍 Top 5 Most Important Features:")
+for idx, row in feature_importance.head(5).iterrows():
+    print(f"   {row['feature']}: {row['importance']:.4f}")
+
+# STEP 9: Save Model and Scaler
+print("\n💾 Saving model and scaler...")
+
+joblib.dump(model, 'ERM/erm_model.pkl')
+joblib.dump(scaler, 'ERM/scaler.pkl')
+
+# Save feature columns and metadata
+metadata = {
+    'feature_columns': feature_columns,
+    'risk_labels': {0: 'Low Risk', 1: 'Medium Risk', 2: 'High Risk'},
+    'train_accuracy': float(train_accuracy),
+    'test_accuracy': float(test_accuracy),
+    'feature_importance': feature_importance.to_dict('records')
+}
+
+with open('model_metadata.json', 'w') as f:
+    json.dump(metadata, f, indent=2)
+
+print("   ✅ Saved: erm_model.pkl")
+print("   ✅ Saved: scaler.pkl")
+print("   ✅ Saved: model_metadata.json")
+
+print("\n" + "=" * 60)
+print("✅ ERM MODEL TRAINING COMPLETE!")
+print("=" * 60)
+print(f"\n🎯 Model Accuracy: {test_accuracy*100:.2f}%")
+print("🚀 Ready for deployment!")
